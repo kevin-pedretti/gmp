@@ -1,20 +1,23 @@
 # gmp
 
-A multi-agent trig computation pipeline using MCP, A2A, and a workflow orchestration layer.
+A platform for building, composing, and running multi-agent pipelines. Agents communicate over A2A (Agent-to-Agent HTTP JSON-RPC), expose tools via MCP (Model Context Protocol), discover each other through a central registry, and are wired together into multi-step workflows. A web UI lets you browse the registry and build new workflows without touching code.
 
 ## Directory structure
 
 ```
 agents/
-  sin/     sin_agent.py  sin_mcp_server.py  sin_computer.py
-  cos/     cos_agent.py  cos_mcp_server.py  cos_computer.py
-  viz/     viz_agent.py
-  relwork/ relwork_agent.py
+  sin/     sin_agent.py  sin_mcp_server.py  sin_computer.py   (example: MCP-backed compute agent)
+  cos/     cos_agent.py  cos_mcp_server.py  cos_computer.py   (example: MCP-backed compute agent)
+  viz/     viz_agent.py                                        (example: visualization agent)
+  relwork/ relwork_agent.py                                    (AI: related work from PDFs)
+  hypothesis/ hypothesis_agent.py                             (AI: hypothesis generation)
+  novelty/    novelty_agent.py                                (AI: novelty scoring)
 core/    log_service.py  registry_service.py  registry_client.py
-         workflow.py  heartbeat.py
+         workflow.py  lifecycle.py  heartbeat.py
 data/
   trig-inputs-100/  card.json  values.json  seed.py
   papers-sample/    card.json  seed.py  pdfs/
+output/  viz/  relwork/  hypothesis/  novelty_eval/
 ui/      ui_service.py  index.html
 tests/   test_all.py  conftest.py
 logs/    (log output — one file per component)
@@ -22,36 +25,45 @@ workflows/
   sin_and_visualize.json
   cos_and_visualize.json
   relwork.json
+  hypothesis.json
+  novelty_eval.json
 ```
 
 ## Architecture
 
+The platform has four layers:
+
+**Registry** (`core/registry_service.py`, port 8001) — all components self-register on startup using a typed card (`type=agent|mcp|workflow|dataset`). Workflows discover agents and datasets by name at runtime; no hardcoded URLs anywhere.
+
+**Agents** — each agent is an independent HTTP service implementing A2A JSON-RPC (`POST /`). MCP-backed agents spawn an MCP server as a subprocess per request and call it over stdio. AI agents call the Anthropic API directly.
+
+**Workflows** (`core/workflow.py`) — JSON files in `workflows/` define ordered steps. Each step names an agent and optionally a dataset. The runner resolves the agent URL from the registry, loads dataset values from disk, and chains outputs as inputs to the next step.
+
+**Web UI** (`ui/ui_service.py`, port 8005) — registry browser and drag-and-drop workflow builder. New workflows saved through the UI are written to `workflows/` and registered immediately.
+
 ```
 core/registry_service.py (port 8001)
-    ├── loads data/*/card.json on startup → registers datasets (type=dataset)
-    └── all components self-register on startup; workflows discover by name
+    ├── loads data/*/card.json on startup → registers datasets
+    └── all agents and workflows self-register on startup
 
 core/workflow.py
     │
-    ├── sin_and_visualize
+    ├── sin_and_visualize          (example: MCP compute → visualization)
     │       ├─ Step 1 ──discover dataset──▶  registry /datasets/trig-inputs-100
-    │       │        ──read values──────▶  data/trig-inputs-100/values.json
     │       │        ──A2A HTTP─────────▶  agents/sin/sin_agent.py (port 8002)
-    │       │                                   └──MCP stdio──▶  agents/sin/sin_mcp_server.py
+    │       │                                   └──MCP stdio──▶  sin_mcp_server.py
     │       └─ Step 2 ──A2A HTTP──▶  agents/viz/viz_agent.py (port 8000)
     │
-    ├── cos_and_visualize
-    │       ├─ Step 1 ──discover dataset──▶  registry /datasets/trig-inputs-100
-    │       │        ──read values──────▶  data/trig-inputs-100/values.json
-    │       │        ──A2A HTTP─────────▶  agents/cos/cos_agent.py (port 8003)
-    │       │                                   └──MCP stdio──▶  agents/cos/cos_mcp_server.py
-    │       └─ Step 2 ──A2A HTTP──▶  agents/viz/viz_agent.py (port 8000)
+    ├── relwork                    (AI: PDF → related work section)
+    │       └─ Step 1 ──discover dataset──▶  registry /datasets/papers-sample
+    │                ──A2A HTTP──────────▶  agents/relwork/relwork_agent.py (port 8004)
+    │                                           └──Anthropic API──▶  claude-sonnet-4-6
     │
-    └── relwork
-            └─ Step 1 ──discover dataset──▶  registry /datasets/papers-sample
-                     ──inject directory──▶  data/papers-sample/pdfs/
-                     ──A2A HTTP──────────▶  agents/relwork/relwork_agent.py (port 8004)
-                                                └──Anthropic API──▶  claude-sonnet-4-6
+    └── novelty_eval               (AI: iterative hypothesis → novelty scoring loop)
+            ├─ Step 1 ──A2A HTTP──▶  agents/hypothesis/hypothesis_agent.py (port 8006)
+            │                            └──Anthropic API──▶  claude-sonnet-4-6
+            └─ Step 2 ──A2A HTTP──▶  agents/novelty/novelty_agent.py (port 8007)
+                                         └──Anthropic API──▶  claude-opus-4-7
 
 core/log_service.py — shared logging factory used by all components
 core/registry_client.py — register, discover_agent, discover_mcp_server, discover_dataset
@@ -62,22 +74,25 @@ core/registry_client.py — register, discover_agent, discover_mcp_server, disco
 | File | Port | Description |
 |---|---|---|
 | `core/registry_service.py` | 8001 | Single registry for all component types. Loads dataset cards from `data/*/card.json` on startup. Typed endpoints for `/agents`, `/mcp-servers`, `/workflows`, `/datasets`. |
-| `agents/sin/sin_agent.py` | 8002 | Computes sin values via MCP. Accepts `values[]` directly. Registers as `type=agent` on startup. |
-| `agents/cos/cos_agent.py` | 8003 | Computes cosine values via MCP. Accepts `values[]` directly. Registers as `type=agent` on startup. |
-| `agents/viz/viz_agent.py` | 8000 | Plots input/output pairs with matplotlib. Accepts `filename` and `label` in the request payload. |
-| `agents/relwork/relwork_agent.py` | 8004 | Reads PDF files from a directory and calls Claude (`claude-sonnet-4-6`) to write a related work section. Accepts `directory` path. |
-| `agents/novelty/novelty_agent.py` | 8007 | Receives hypotheses text + PDF directory; calls Claude Opus (`claude-opus-4-7`) to score each hypothesis for novelty (1–5) and explain its verdict relative to the source papers. |
-| `ui/ui_service.py` | 8005 | Web UI — registry browser and workflow builder. Proxies registry API calls; saves new workflows to `workflows/` and registers them. |
+| `agents/sin/sin_agent.py` | 8002 | Example compute agent — computes sin values via MCP. Demonstrates the MCP-backed agent pattern. |
+| `agents/cos/cos_agent.py` | 8003 | Example compute agent — computes cosine values via MCP. Demonstrates the MCP-backed agent pattern. |
+| `agents/viz/viz_agent.py` | 8000 | Example visualization agent — plots input/output pairs with matplotlib. Accepts `filename` and `label`. |
+| `agents/relwork/relwork_agent.py` | 8004 | AI agent — reads PDFs from a directory and calls Claude (`claude-sonnet-4-6`) to write a related work section. |
+| `agents/hypothesis/hypothesis_agent.py` | 8006 | AI agent — reads PDFs and calls Claude (`claude-sonnet-4-6`) to generate novel research hypotheses. |
+| `agents/novelty/novelty_agent.py` | 8007 | AI agent — scores hypotheses for novelty (1–5) against source papers using Claude Opus (`claude-opus-4-7`). |
+| `ui/ui_service.py` | 8005 | Web UI — registry browser and workflow builder. Proxies registry API; saves new workflows to `workflows/` and registers them immediately. |
 
 ## Libraries and utilities
 
 | File | Description |
 |---|---|
 | `agents/relwork/relwork_agent.py` | PDF extraction (`pypdf`) + Anthropic SDK streaming call to `claude-sonnet-4-6`. `import anthropic` is lazy so the module is importable in tests without the SDK installed. |
-| `agents/sin/sin_computer.py` | Pure math — `compute_sin(values)`. |
-| `agents/cos/cos_computer.py` | Pure math — `compute_cos(values)`. |
-| `agents/sin/sin_mcp_server.py` | MCP server exposing `compute_sin_tool` via stdio. Registers as `type=mcp` on startup. |
-| `agents/cos/cos_mcp_server.py` | MCP server exposing `compute_cos_tool` via stdio. Registers as `type=mcp` on startup. |
+| `agents/hypothesis/hypothesis_agent.py` | Reads PDFs, calls `claude-sonnet-4-6` to generate hypotheses. Accepts prior `evaluation` context for iterative refinement. |
+| `agents/novelty/novelty_agent.py` | Scores hypotheses against source papers using `claude-opus-4-7`. Returns structured evaluation text. |
+| `agents/sin/sin_computer.py` | Example pure-function compute module — `compute_sin(values)`. Shows how to separate computation from MCP/agent wiring. |
+| `agents/cos/cos_computer.py` | Example pure-function compute module — `compute_cos(values)`. |
+| `agents/sin/sin_mcp_server.py` | Example MCP server exposing `compute_sin_tool` via stdio. Shows the MCP registration and card introspection pattern. |
+| `agents/cos/cos_mcp_server.py` | Example MCP server exposing `compute_cos_tool` via stdio. |
 | `core/log_service.py` | Shared logging factory. `get_logger(name)` returns a file-backed logger writing to `logs/{name}.log`. Supports optional `console=True`. |
 | `core/registry_client.py` | Shared registry access. `register`, `register_sync`, `discover_agent`, `discover_mcp_server`, `discover_workflow`, `discover_dataset`. Single source for `REGISTRY_URL`. |
 | `core/workflow.py` | Workflow definitions and runner. Steps reference datasets by name; `run_workflow` discovers the card, reads `values_file` from disk, and merges values into the agent payload. |
@@ -134,9 +149,11 @@ When a step has a `"dataset"` key, the workflow runner:
 
 | Workflow | Dataset | Steps | Output |
 |---|---|---|---|
-| `sin_and_visualize` | `trig-inputs-100` | sin_agent → viz_agent | `sin_plot.png` |
-| `cos_and_visualize` | `trig-inputs-100` | cos_agent → viz_agent | `cos_plot.png` |
-| `relwork` | `papers-sample` | relwork_agent | `related_work` text |
+| `sin_and_visualize` | `trig-inputs-100` | sin_agent → viz_agent | `output/viz/sin_plot.png` |
+| `cos_and_visualize` | `trig-inputs-100` | cos_agent → viz_agent | `output/viz/cos_plot.png` |
+| `relwork` | `papers-sample` | relwork_agent | `output/relwork/relwork_related_work.txt` |
+| `hypothesis` | `papers-sample` | hypothesis_agent | `output/hypothesis/hypothesis_hypotheses.txt` |
+| `novelty_eval` | `papers-sample` | hypothesis_agent → novelty_agent (×3) | `output/novelty_eval/novelty_eval_*.txt` |
 
 ## Web UI
 
@@ -328,9 +345,11 @@ uv run --python 3.12 --with httpx python3 core/workflow.py hypothesis
 uv run --python 3.12 --with httpx python3 core/workflow.py novelty_eval
 ```
 
-The `relwork` workflow reads all `*.pdf` files from `data/papers-sample/pdfs/`, extracts their text, and calls `claude-sonnet-4-6` to produce a related work section. Requires `ANTHROPIC_API_KEY` in the environment. Drop your PDF files into `data/papers-sample/pdfs/` before running.
+The AI workflows (`relwork`, `hypothesis`, `novelty_eval`) require `ANTHROPIC_API_KEY` and PDF input files in `data/papers-sample/pdfs/`. Drop your PDFs there before running.
 
-The `novelty_eval` workflow chains two agents: `hypothesis_agent` (Sonnet) generates hypotheses from the PDFs, then `novelty_agent` (Opus) evaluates each one for novelty against the same papers. Output saved to `novelty_eval_evaluation.txt`.
+- `relwork` — extracts text from all PDFs and calls `claude-sonnet-4-6` to write a related work section.
+- `hypothesis` — generates novel research hypotheses from the same PDFs.
+- `novelty_eval` — chains hypothesis generation (Sonnet) and novelty scoring (Opus) for 3 refinement iterations; per-iteration files written to `output/novelty_eval/`.
 
 ### Inspect an MCP server card
 
