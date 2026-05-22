@@ -50,8 +50,8 @@ pass "cos A2A  cos(0)=$COS_OUT"
 # ── 4. Workflow ───────────────────────────────────────────────────────────────
 echo "[4/5] sin_and_visualize workflow..."
 uv run --python 3.12 --with httpx python3 core/workflow.py sin_and_visualize 2>&1 | grep -E "complete|ERROR" || true
-[[ -f sin_plot.png ]] || fail "sin_plot.png not created"
-pass "workflow  → sin_plot.png ($(du -h sin_plot.png | cut -f1))"
+[[ -f output/viz/sin_plot.png ]] || fail "output/viz/sin_plot.png not created"
+pass "workflow  → output/viz/sin_plot.png ($(du -h output/viz/sin_plot.png | cut -f1))"
 
 # ── 5. UI service ─────────────────────────────────────────────────────────────
 echo "[5/5] UI service..."

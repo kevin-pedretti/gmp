@@ -173,11 +173,13 @@ if __name__ == "__main__":
             print(f"Unknown workflow '{name}'. Available: {list(workflows)}")
             sys.exit(1)
         root = os.path.dirname(_DIR)
-        result = await run_workflow(workflows[name], save_dir=root)
+        out_dir = os.path.join(root, "output", name)
+        os.makedirs(out_dir, exist_ok=True)
+        result = await run_workflow(workflows[name], save_dir=out_dir)
         print(f"\n[workflow] {name} complete → artifact={result.get('artifact')}")
         for key, value in result.items():
             if isinstance(value, str) and len(value) > 100:
-                out_path = os.path.join(root, f"{name}_{key}.txt")
+                out_path = os.path.join(out_dir, f"{name}_{key}.txt")
                 with open(out_path, "w") as f:
                     f.write(value)
                 print(f"[workflow] saved {key} → {out_path}")

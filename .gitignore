@@ -8,3 +8,5 @@ data/pids.json
 data/registry_snapshot.json
 .api_key
 .DS_Store
+output/**
+!output/**/.gitkeep

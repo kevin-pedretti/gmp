@@ -17,7 +17,9 @@ for _p in (_DIR, _CORE):
 from log_service import get_logger
 import registry_client
 
-BASE = os.path.dirname(os.path.dirname(_DIR))  # project root
+_ROOT = os.path.dirname(os.path.dirname(_DIR))
+BASE = os.path.join(_ROOT, "output", "viz")
+os.makedirs(BASE, exist_ok=True)
 
 log = get_logger("viz_agent")
 
