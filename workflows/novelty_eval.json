@@ -1,0 +1,22 @@
+{
+  "name": "novelty_eval",
+  "description": "Generate hypotheses with Sonnet then iteratively refine them using Opus novelty feedback",
+  "type": "workflow",
+  "loop": {"max_iterations": 3},
+  "steps": [
+    {
+      "agent": "gmp-hypothesis-agent",
+      "dataset": "papers-sample",
+      "static_data": {},
+      "context_keys": ["evaluation"],
+      "extract": ["hypotheses"]
+    },
+    {
+      "agent": "gmp-novelty-agent",
+      "dataset": "papers-sample",
+      "static_data": {},
+      "context_keys": ["hypotheses"],
+      "extract": ["evaluation"]
+    }
+  ]
+}

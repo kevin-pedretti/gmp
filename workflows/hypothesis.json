@@ -1,0 +1,14 @@
+{
+  "name": "hypothesis",
+  "description": "Generate novel research hypotheses from PDF papers in a directory",
+  "type": "workflow",
+  "steps": [
+    {
+      "agent": "gmp-hypothesis-agent",
+      "dataset": "papers-sample",
+      "static_data": {},
+      "context_keys": [],
+      "extract": ["hypotheses"]
+    }
+  ]
+}

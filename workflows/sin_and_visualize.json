@@ -1,0 +1,20 @@
+{
+  "name": "sin_and_visualize",
+  "type": "workflow",
+  "description": "Compute sin values via MCP and plot the results",
+  "steps": [
+    {
+      "agent": "gmp-sin-agent",
+      "dataset": "trig-inputs-100",
+      "static_data": {},
+      "context_keys": [],
+      "extract": ["inputs", "outputs"]
+    },
+    {
+      "agent": "gmp-viz-agent",
+      "static_data": {"filename": "sin_plot.png", "label": "sin(x)"},
+      "context_keys": ["inputs", "outputs"],
+      "extract": ["artifact"]
+    }
+  ]
+}

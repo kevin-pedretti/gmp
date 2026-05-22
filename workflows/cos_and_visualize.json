@@ -1,0 +1,20 @@
+{
+  "name": "cos_and_visualize",
+  "type": "workflow",
+  "description": "Compute cosine values via MCP and plot the results",
+  "steps": [
+    {
+      "agent": "gmp-cos-agent",
+      "dataset": "trig-inputs-100",
+      "static_data": {},
+      "context_keys": [],
+      "extract": ["inputs", "outputs"]
+    },
+    {
+      "agent": "gmp-viz-agent",
+      "static_data": {"filename": "cos_plot.png", "label": "cos(x)"},
+      "context_keys": ["inputs", "outputs"],
+      "extract": ["artifact"]
+    }
+  ]
+}

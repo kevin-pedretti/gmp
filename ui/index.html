@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>gmp registry</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #f0f2f5;
+  --surface: #ffffff;
+  --border: #e1e4e8;
+  --primary: #0366d6;
+  --primary-hover: #0256c0;
+  --danger: #d73a49;
+  --success: #28a745;
+  --text: #24292e;
+  --muted: #586069;
+  --tag-bg: #f1f8ff;
+  --tag-color: #0366d6;
+  --radius: 8px;
+  --shadow: 0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.06);
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* ── Header ── */
+header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  height: 56px;
+  gap: 10px;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  box-shadow: var(--shadow);
+}
+
+header h1 { font-size: 15px; font-weight: 600; }
+.spacer { flex: 1; }
+
+.status-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: #ccc;
+  flex-shrink: 0;
+}
+.status-dot.online  { background: var(--success); }
+.status-dot.offline { background: var(--danger); }
+
+/* ── Buttons ── */
+button {
+  border: none; border-radius: 6px;
+  padding: 6px 14px; font-size: 13px;
+  font-family: inherit; cursor: pointer;
+  transition: background .15s, opacity .15s;
+  white-space: nowrap;
+}
+.btn-primary   { background: var(--primary); color: #fff; }
+.btn-primary:hover { background: var(--primary-hover); }
+.btn-secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+.btn-secondary:hover { background: var(--bg); }
+.btn-danger    { background: #fff1f0; color: var(--danger); border: 1px solid #ffd6d6; }
+.btn-danger:hover { background: #ffe4e4; }
+.btn-sm { padding: 3px 9px; font-size: 12px; }
+
+/* ── Layout ── */
+main {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.panel-header {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.panel-header h2 { font-size: 14px; font-weight: 600; }
+
+/* ── Tabs ── */
+.tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  padding: 0 20px;
+  overflow-x: auto;
+}
+
+.tab {
+  padding: 12px 16px;
+  font-size: 13px;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  user-select: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 500; }
+
+.count {
+  display: inline-block;
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 1px 7px;
+  font-size: 11px;
+  margin-left: 4px;
+  color: var(--muted);
+}
+
+/* ── Cards ── */
+.cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+  padding: 20px;
+  min-height: 120px;
+}
+
+.card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  transition: box-shadow .15s, border-color .15s;
+  min-width: 0;
+}
+.card:hover { box-shadow: 0 4px 12px rgba(0,0,0,.1); border-color: #c8d3db; }
+
+.card-name { font-weight: 600; font-size: 13px; margin-bottom: 3px; overflow-wrap: break-word; }
+.card-meta { font-size: 12px; color: var(--muted); margin-bottom: 6px; font-family: "SF Mono", Consolas, monospace; overflow-wrap: break-word; }
+.card-desc { font-size: 12px; color: var(--muted); margin-bottom: 10px; line-height: 1.45; overflow-wrap: break-word; }
+
+.tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.tag {
+  background: var(--tag-bg);
+  color: var(--tag-color);
+  border-radius: 4px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-family: "SF Mono", Consolas, monospace;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.tag.muted { background: #f6f8fa; color: var(--muted); }
+
+.empty-state {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 48px 20px;
+  color: var(--muted);
+}
+
+/* ── Builder ── */
+.builder-body {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.form-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.form-group { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 160px; }
+
+label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: .05em;
+}
+
+input[type=text], select, textarea {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 13px;
+  font-family: inherit;
+  color: var(--text);
+  background: var(--surface);
+  width: 100%;
+  outline: none;
+  transition: border-color .15s;
+}
+input[type=text]:focus, select:focus, textarea:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(3,102,214,.12);
+}
+textarea {
+  resize: vertical;
+  min-height: 56px;
+  font-family: "SF Mono", Consolas, monospace;
+  font-size: 12px;
+}
+
+/* ── Steps ── */
+.steps-list { display: flex; flex-direction: column; gap: 12px; }
+
+.step-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  background: #fafbfc;
+}
+
+.step-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.step-num {
+  width: 22px; height: 22px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.step-header span { font-weight: 600; font-size: 13px; flex: 1; }
+
+.step-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.step-fields .full { grid-column: 1 / -1; }
+@media (max-width: 640px) { .step-fields { grid-template-columns: 1fr; } }
+
+/* ── Preview ── */
+.json-preview {
+  background: #1e1e1e;
+  color: #d4d4d4;
+  border-radius: var(--radius);
+  padding: 16px;
+  font-family: "SF Mono", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow: auto;
+  max-height: 420px;
+  white-space: pre;
+}
+
+/* ── Toast ── */
+#toast {
+  position: fixed;
+  bottom: 24px; right: 24px;
+  background: #24292e;
+  color: #fff;
+  padding: 10px 18px;
+  border-radius: 8px;
+  font-size: 13px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.3);
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity .25s, transform .25s;
+  z-index: 1000;
+  pointer-events: none;
+}
+#toast.show    { opacity: 1; transform: translateY(0); }
+#toast.success { background: #1a7f37; }
+#toast.error   { background: #cf222e; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="status-dot" id="status-dot"></div>
+  <h1>gmp registry</h1>
+  <span class="spacer"></span>
+  <button class="btn-secondary" onclick="loadAll()">↻ Refresh</button>
+</header>
+
+<main>
+
+  <!-- ── Registry browser ── -->
+  <div class="panel">
+    <div class="tabs" id="tabs">
+      <div class="tab active" data-tab="agents"      onclick="selectTab('agents')">Agents <span class="count" id="cnt-agents">–</span></div>
+      <div class="tab"        data-tab="mcp-servers" onclick="selectTab('mcp-servers')">MCP Servers <span class="count" id="cnt-mcp-servers">–</span></div>
+      <div class="tab"        data-tab="workflows"   onclick="selectTab('workflows')">Workflows <span class="count" id="cnt-workflows">–</span></div>
+      <div class="tab"        data-tab="datasets"    onclick="selectTab('datasets')">Datasets <span class="count" id="cnt-datasets">–</span></div>
+    </div>
+    <div class="cards-grid" id="cards-container">
+      <div class="empty-state">Loading…</div>
+    </div>
+  </div>
+
+  <!-- ── Workflow builder ── -->
+  <div class="panel">
+    <div class="panel-header">
+      <h2>Workflow Builder</h2>
+    </div>
+    <div class="builder-body">
+
+      <div class="form-row">
+        <div class="form-group">
+          <label>Name</label>
+          <input type="text" id="wf-name" placeholder="my_workflow">
+        </div>
+        <div class="form-group" style="flex:3">
+          <label>Description</label>
+          <input type="text" id="wf-desc" placeholder="What this workflow does">
+        </div>
+      </div>
+
+      <div class="steps-list" id="steps-list"></div>
+
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn-secondary" onclick="addStep()">+ Add Step</button>
+        <span class="spacer"></span>
+        <button class="btn-secondary" onclick="togglePreview()">{ } Preview JSON</button>
+        <button class="btn-primary"   onclick="saveWorkflow()">💾 Save &amp; Register</button>
+      </div>
+
+      <div id="preview-area" style="display:none">
+        <div class="json-preview" id="json-preview"></div>
+      </div>
+
+    </div>
+  </div>
+
+</main>
+
+<div id="toast"></div>
+
+<script>
+// ── State ─────────────────────────────────────────────────────────────────────
+let state   = { agents: [], mcpServers: [], workflows: [], datasets: [] };
+let active  = 'agents';
+let stepSeq = 0;
+
+// ── Boot ──────────────────────────────────────────────────────────────────────
+loadAll();
+
+// ── Data ──────────────────────────────────────────────────────────────────────
+async function loadAll() {
+  setStatus(null);
+  try {
+    const [agents, mcpServers, workflows, datasets] = await Promise.all([
+      get('/agents'), get('/mcp-servers'), get('/workflows'), get('/datasets')
+    ]);
+    state = { agents, mcpServers, workflows, datasets };
+    updateCounts();
+    renderTab(active);
+    syncDropdowns();
+    setStatus(true);
+  } catch (e) {
+    setStatus(false);
+    document.getElementById('cards-container').innerHTML =
+      `<div class="empty-state" style="color:var(--danger)">Cannot reach registry: ${esc(e.message)}</div>`;
+  }
+}
+
+async function get(path) {
+  const r = await fetch('/registry' + path);
+  if (!r.ok) throw new Error(path + ' → ' + r.status);
+  return r.json();
+}
+
+// ── Status ────────────────────────────────────────────────────────────────────
+function setStatus(v) {
+  const d = document.getElementById('status-dot');
+  d.className = 'status-dot' + (v === true ? ' online' : v === false ? ' offline' : '');
+}
+
+// ── Tabs ──────────────────────────────────────────────────────────────────────
+function updateCounts() {
+  document.getElementById('cnt-agents').textContent     = state.agents.length;
+  document.getElementById('cnt-mcp-servers').textContent = state.mcpServers.length;
+  document.getElementById('cnt-workflows').textContent  = state.workflows.length;
+  document.getElementById('cnt-datasets').textContent   = state.datasets.length;
+}
+
+function selectTab(tab) {
+  active = tab;
+  document.querySelectorAll('.tab').forEach(t =>
+    t.classList.toggle('active', t.dataset.tab === tab));
+  renderTab(tab);
+}
+
+function renderTab(tab) {
+  const lists = {
+    agents: state.agents, 'mcp-servers': state.mcpServers,
+    workflows: state.workflows, datasets: state.datasets
+  };
+  const items = lists[tab] || [];
+  const grid = document.getElementById('cards-container');
+  if (!items.length) {
+    grid.innerHTML = '<div class="empty-state">Nothing registered yet.</div>';
+    return;
+  }
+  grid.innerHTML = items.map(item => cardHTML(tab, item)).join('');
+}
+
+function cardHTML(tab, d) {
+  let body = '';
+  if (tab === 'agents') {
+    const skills = (d.skills || []).map(s => tag(s.name || s.id)).join('');
+    body = hdr(d.name) + meta(d.url) + desc(d.description) + `<div class="tags">${skills}</div>`;
+  } else if (tab === 'mcp-servers') {
+    const tools = (d.tools || []).map(tag).join('');
+    const cmd = [d.command, ...(d.args || [])].slice(-1)[0] || '';
+    body = hdr(d.name) + meta('stdio · ' + cmd) + desc(d.description) + `<div class="tags">${tools}</div>`;
+  } else if (tab === 'workflows') {
+    const steps = (d.steps || []).map((s, i) =>
+      tag(`${i+1}. ${s.agent}${s.dataset ? ' · ' + s.dataset : ''}`, true)
+    ).join('');
+    body = hdr(d.name) + desc(d.description) + `<div class="tags">${steps}</div>`;
+  } else if (tab === 'datasets') {
+    const range = d.start !== undefined ? `${d.start} → ${d.end}` : '';
+    body = hdr(d.name) + meta((d.n ? d.n + ' values' + (range ? '  ' : '') : '') + range) +
+           desc(d.description) + `<div class="tags">${tag(d.values_file || '', true)}</div>`;
+  }
+  return `<div class="card">${body}</div>`;
+}
+
+const hdr  = s => `<div class="card-name">${esc(s)}</div>`;
+const meta = s => s ? `<div class="card-meta">${esc(s)}</div>` : '';
+const desc = s => s ? `<div class="card-desc">${esc(s)}</div>` : '';
+const tag  = (s, muted) => `<span class="tag${muted ? ' muted' : ''}">${esc(s)}</span>`;
+
+// ── Workflow builder ──────────────────────────────────────────────────────────
+function agentOpts() {
+  return '<option value="">— select agent —</option>' +
+    state.agents.map(a => `<option value="${esc(a.name)}">${esc(a.name)}</option>`).join('');
+}
+
+function datasetOpts() {
+  return '<option value="">none</option>' +
+    state.datasets.map(d => `<option value="${esc(d.name)}">${esc(d.name)}</option>`).join('');
+}
+
+function syncDropdowns() {
+  document.querySelectorAll('.step-agent').forEach(s => { const v = s.value; s.innerHTML = agentOpts(); s.value = v; });
+  document.querySelectorAll('.step-dataset').forEach(s => { const v = s.value; s.innerHTML = datasetOpts(); s.value = v; });
+}
+
+function addStep() {
+  const id = 'step-' + (++stepSeq);
+  const el = document.createElement('div');
+  el.className = 'step-card';
+  el.id = id;
+  el.innerHTML = `
+    <div class="step-header">
+      <div class="step-num">?</div>
+      <span>Step</span>
+      <button class="btn-danger btn-sm" onclick="removeStep('${id}')">✕ Remove</button>
+    </div>
+    <div class="step-fields">
+      <div class="form-group">
+        <label>Agent</label>
+        <select class="step-agent">${agentOpts()}</select>
+      </div>
+      <div class="form-group">
+        <label>Dataset <span style="font-weight:400">(optional)</span></label>
+        <select class="step-dataset">${datasetOpts()}</select>
+      </div>
+      <div class="form-group">
+        <label>Static data <span style="font-weight:400">(JSON object)</span></label>
+        <textarea class="step-static">{}</textarea>
+      </div>
+      <div class="form-group">
+        <label>Context keys <span style="font-weight:400">(from previous steps)</span></label>
+        <input type="text" class="step-context" placeholder="key1, key2">
+      </div>
+      <div class="form-group full">
+        <label>Extract <span style="font-weight:400">(fields to carry forward)</span></label>
+        <input type="text" class="step-extract" placeholder="output1, output2">
+      </div>
+    </div>`;
+  document.getElementById('steps-list').appendChild(el);
+  renumber();
+}
+
+function removeStep(id) {
+  document.getElementById(id)?.remove();
+  renumber();
+}
+
+function renumber() {
+  document.querySelectorAll('.step-card').forEach((el, i) =>
+    el.querySelector('.step-num').textContent = i + 1);
+}
+
+function buildJSON() {
+  const steps = [];
+  for (const el of document.querySelectorAll('.step-card')) {
+    const agent   = el.querySelector('.step-agent').value;
+    const dataset = el.querySelector('.step-dataset').value;
+    let static_data = {};
+    try { static_data = JSON.parse(el.querySelector('.step-static').value || '{}'); } catch {}
+    const context_keys = splitCSV(el.querySelector('.step-context').value);
+    const extract      = splitCSV(el.querySelector('.step-extract').value);
+    const step = { agent };
+    if (dataset) step.dataset = dataset;
+    step.static_data  = static_data;
+    step.context_keys = context_keys;
+    step.extract      = extract;
+    steps.push(step);
+  }
+  return {
+    name:        document.getElementById('wf-name').value.trim(),
+    type:        'workflow',
+    description: document.getElementById('wf-desc').value.trim(),
+    steps,
+  };
+}
+
+function splitCSV(s) {
+  return s.trim() ? s.split(',').map(x => x.trim()).filter(Boolean) : [];
+}
+
+function togglePreview() {
+  const area = document.getElementById('preview-area');
+  if (area.style.display === 'none') {
+    document.getElementById('json-preview').textContent = JSON.stringify(buildJSON(), null, 2);
+    area.style.display = 'block';
+    area.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } else {
+    area.style.display = 'none';
+  }
+}
+
+async function saveWorkflow() {
+  const wf = buildJSON();
+  if (!wf.name)         { toast('Workflow name is required', 'error');  return; }
+  if (!wf.steps.length) { toast('Add at least one step',     'error');  return; }
+  if (wf.steps.some(s => !s.agent)) { toast('All steps need an agent', 'error'); return; }
+
+  try {
+    const r = await fetch('/save-workflow', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(wf),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.detail || JSON.stringify(data));
+    toast(`Saved to ${data.saved} ✓`, 'success');
+    loadAll();
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+// ── Utilities ─────────────────────────────────────────────────────────────────
+function esc(s) {
+  return String(s ?? '')
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function toast(msg, type = '') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'show' + (type ? ' ' + type : '');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.className = ''; }, 3200);
+}
+</script>
+
+</body>
+</html>

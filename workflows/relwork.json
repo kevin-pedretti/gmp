@@ -1,0 +1,14 @@
+{
+  "name": "relwork",
+  "description": "Write a related work section from PDF papers in a directory",
+  "type": "workflow",
+  "steps": [
+    {
+      "agent": "gmp-relwork-agent",
+      "dataset": "papers-sample",
+      "static_data": {},
+      "context_keys": [],
+      "extract": ["related_work"]
+    }
+  ]
+}

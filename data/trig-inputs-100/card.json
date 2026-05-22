@@ -1,0 +1,10 @@
+{
+  "name": "trig-inputs-100",
+  "type": "dataset",
+  "description": "100 evenly spaced values from 0 to 2\u03c0 for trig computation",
+  "schema": "list[float]",
+  "n": 100,
+  "start": 0.0,
+  "end": 6.283185,
+  "values_file": "data/trig-inputs-100/values.json"
+}

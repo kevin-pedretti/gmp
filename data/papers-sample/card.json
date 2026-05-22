@@ -1,0 +1,6 @@
+{
+  "name": "papers-sample",
+  "type": "dataset",
+  "description": "Sample PDF papers directory for related work generation",
+  "directory": "data/papers-sample/pdfs"
+}

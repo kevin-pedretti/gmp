@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.log
+*.png
+.claude/*
+!.claude/skills/
+data/pids.json
+data/registry_snapshot.json
+.api_key
+.DS_Store

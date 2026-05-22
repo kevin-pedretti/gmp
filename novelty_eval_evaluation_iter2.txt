@@ -1,0 +1,17 @@
+## Hypothesis 1
+**Novelty score**: 3/5
+**Verdict**: Incremental
+**Reasoning**: The Makke & Chawla survey (Section on methods) and Dong & Zhong (Sections 4–5) explicitly contrast GP and NN-based SR as separate paradigms and note hybrid approaches exist (e.g., Cranmer et al. using NNs to assist symbolic regression; Udrescu & Tegmark using NNs to detect simplifying structure). Using a learned generative prior to bias evolutionary search is a known idea in broader program synthesis literature and is implicitly suggested by Biggio et al.'s observation that the transformer outputs a probability distribution over expressions usable beyond beam search. The specific combination—pre-trained transformer log-likelihood as a GP fitness component—is not, however, directly proposed or evaluated in any of the reviewed papers, making this a non-obvious but logical hybridization rather than a fundamentally new direction.
+
+## Hypothesis 2
+**Novelty score**: 4/5
+**Verdict**: Mostly novel
+**Reasoning**: Biggio et al. explicitly state the pre-training distribution shapes the model's inductive prior but do not filter for physical plausibility; SciMED and the Makke & Chawla survey treat dimensional homogeneity as an inference-time constraint, not as a pre-training corpus filter. AlphaFormer's framework explicitly demonstrates that pre-training data quality governs downstream performance (via its LSTM Evaluator), supporting the plausibility but not anticipating the specific application to dimensional filtering. The idea of baking physics priors into the pre-training corpus rather than into the search procedure occupies a clear gap that the surveys acknowledge ("prior knowledge reduces search space") but none of the reviewed transformer-SR works pursue.
+
+## Hypothesis 3
+**Novelty score**: 5/5
+**Verdict**: Novel
+**Reasoning**: Dong & Zhong directly state that ISR has "only preliminary explorations" (Section 2.1) and confirm that pre-trained transformer SR methods (Biggio et al., Kamienny et al., d'Ascoli et al.) all target ESR. Biggio et al.'s architecture is fundamentally asymmetric in (x, y), with no mechanism for treating variables symmetrically as required by F(x₁,…,xd) = 0. The proposal to pre-train a permutation-invariant encoder transformer specifically for ISR, evaluated against the Zhong benchmark, addresses an explicit gap that no reviewed paper has attempted, and the proposed encoder-architecture ablation is methodologically distinctive.
+
+## Overall Assessment
+The hypothesis set collectively occupies the underexplored interface between pre-trained transformer SR and domain-structured search/representation, with novelty scaling from incremental (H1) to genuinely new (H3). H1 is the weakest because hybrid NN-GP approaches are widely discussed even if this specific instantiation is not; H2 leverages a clearly stated but unaddressed observation in Biggio et al.; H3 targets a problem class (ISR with pre-trained transformers) that the surveys explicitly flag as open. Together, the set is moderately to strongly novel, with the strongest contributions lying in repurposing the pre-training corpus and architecture rather than in test-time procedures.
