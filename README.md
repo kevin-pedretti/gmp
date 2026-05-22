@@ -221,6 +221,37 @@ by the test suite.
 
 Requires [uv](https://astral.sh/uv) and Python 3.12.
 
+### Quick start
+
+```bash
+# Start all services (registry → MCP servers → agents → UI)
+uv run --python 3.12 --with httpx python3 core/lifecycle.py start
+
+# Check health of every service
+uv run --python 3.12 --with httpx python3 core/lifecycle.py status
+
+# Stop all services (snapshots registry to data/registry_snapshot.json first)
+uv run --python 3.12 --with httpx python3 core/lifecycle.py stop
+```
+
+`start` is idempotent — re-running it when services are already up detects the bound ports and
+updates `data/pids.json` without starting duplicate processes. Startup takes ~5 s from cold.
+
+### Services and ports
+
+| Service | Port | Notes |
+|---|---|---|
+| `registry_service` | 8001 | Loads `data/*/card.json` on startup |
+| `sin_agent` | 8002 | A2A JSON-RPC; spawns sin MCP server per request |
+| `cos_agent` | 8003 | A2A JSON-RPC; spawns cos MCP server per request |
+| `viz_agent` | 8000 | Writes `sin_plot.png` / `cos_plot.png` |
+| `relwork_agent` | 8004 | Needs `ANTHROPIC_API_KEY` |
+| `hypothesis_agent` | 8006 | Needs `ANTHROPIC_API_KEY` |
+| `novelty_agent` | 8007 | Needs `ANTHROPIC_API_KEY` |
+| `ui_service` | 8005 | Registry browser + workflow builder at http://localhost:8005 |
+| `sin_mcp_server` | stdio | Ephemeral: registers card on startup, then exits |
+| `cos_mcp_server` | stdio | Ephemeral: registers card on startup, then exits |
+
 ### API key
 
 `relwork_agent`, `hypothesis_agent`, and `novelty_agent` call the Anthropic API. Set your key
@@ -250,10 +281,9 @@ curl -s -X POST http://localhost:8004/configure \
 All three agents share the same key file (`core/api_key.py`), so one write covers all of them.
 The Anthropic SDK falls back to `ANTHROPIC_API_KEY` automatically when no file is present.
 
-### Start order matters
+### Manual start (without lifecycle.py)
 
-MCP servers must be running before agents start, so agents can discover their MCP server spec
-from the registry during startup.
+Start order matters — MCP servers must register before the agents that depend on them start.
 
 ```
 1. core/registry_service.py         (loads dataset cards; provides all discovery)
@@ -262,14 +292,14 @@ from the registry during startup.
 3. agents/sin/sin_agent.py          (discovers gmp-sin-mcp at startup)
    agents/cos/cos_agent.py          (discovers gmp-cos-mcp at startup)
    agents/viz/viz_agent.py
-   agents/relwork/relwork_agent.py  (no MCP dependency; registers directly)
+   agents/relwork/relwork_agent.py  (no MCP dependency)
+   agents/hypothesis/hypothesis_agent.py
+   agents/novelty/novelty_agent.py
 4. ui/ui_service.py                 (optional; open http://localhost:8005)
 ```
 
-### Start all services
-
 ```bash
-# 1 — registry (also loads dataset cards on startup)
+# 1 — registry
 uv run --python 3.12 --with fastapi --with uvicorn python3 core/registry_service.py
 
 # 2 — MCP servers
@@ -281,7 +311,7 @@ uv run --python 3.12 --with fastapi --with uvicorn --with mcp --with httpx pytho
 uv run --python 3.12 --with fastapi --with uvicorn --with mcp --with httpx python3 agents/cos/cos_agent.py
 uv run --python 3.12 --with fastapi --with uvicorn --with matplotlib --with httpx python3 agents/viz/viz_agent.py
 uv run --python 3.12 --with fastapi --with uvicorn --with httpx --with pypdf --with anthropic python3 agents/relwork/relwork_agent.py
-
+uv run --python 3.12 --with fastapi --with uvicorn --with httpx --with pypdf --with anthropic python3 agents/hypothesis/hypothesis_agent.py
 uv run --python 3.12 --with fastapi --with uvicorn --with httpx --with pypdf --with anthropic python3 agents/novelty/novelty_agent.py
 
 # 4 — UI (optional)
