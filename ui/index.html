@@ -74,6 +74,27 @@ button {
 .btn-danger:hover { background: #ffe4e4; }
 .btn-sm { padding: 3px 9px; font-size: 12px; }
 
+.spinner {
+  display: inline-block;
+  width: 12px; height: 12px;
+  border: 2px solid var(--border);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.run-artifact img {
+  width: 100%;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  display: block;
+  margin-top: 8px;
+  cursor: pointer;
+}
+
 /* ── Layout ── */
 main {
   max-width: 1200px;
@@ -355,9 +376,10 @@ textarea {
 
 <script>
 // ── State ─────────────────────────────────────────────────────────────────────
-let state   = { agents: [], mcpServers: [], workflows: [], datasets: [] };
-let active  = 'agents';
-let stepSeq = 0;
+let state      = { agents: [], mcpServers: [], workflows: [], datasets: [] };
+let active     = 'agents';
+let stepSeq    = 0;
+const clientRuns = {}; // workflow name → {run_id, status, artifacts, error}
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
 loadAll();
@@ -435,7 +457,8 @@ function cardHTML(tab, d) {
     const steps = (d.steps || []).map((s, i) =>
       tag(`${i+1}. ${s.agent}${s.dataset ? ' · ' + s.dataset : ''}`, true)
     ).join('');
-    body = hdr(d.name) + desc(d.description) + `<div class="tags">${steps}</div>`;
+    const runSec = `<div id="run-${esc(d.name)}">${runSectionHTML(d.name)}</div>`;
+    body = hdr(d.name) + desc(d.description) + `<div class="tags">${steps}</div>` + runSec;
   } else if (tab === 'datasets') {
     const range = d.start !== undefined ? `${d.start} → ${d.end}` : '';
     body = hdr(d.name) + meta((d.n ? d.n + ' values' + (range ? '  ' : '') : '') + range) +
@@ -585,6 +608,83 @@ function toast(msg, type = '') {
   el.className = 'show' + (type ? ' ' + type : '');
   clearTimeout(el._t);
   el._t = setTimeout(() => { el.className = ''; }, 3200);
+}
+
+// ── Workflow run ──────────────────────────────────────────────────────────────
+
+function runSectionHTML(name) {
+  const r = clientRuns[name];
+  const runBtn  = `<button class="btn-secondary btn-sm" onclick="triggerRun('${esc(name)}')">▶ Run</button>`;
+  const rerunBtn = `<button class="btn-secondary btn-sm" onclick="triggerRun('${esc(name)}')">↻ Re-run</button>`;
+  if (!r) {
+    return `<div style="margin-top:10px">${runBtn}</div>`;
+  }
+  if (r.status === 'running') {
+    return `<div style="margin-top:10px;display:flex;align-items:center;gap:8px">
+      <span class="spinner"></span>
+      <span style="font-size:12px;color:var(--muted)">Running…</span>
+    </div>`;
+  }
+  if (r.status === 'error') {
+    return `<div style="margin-top:10px">
+      <div style="font-size:12px;color:var(--danger);margin-bottom:6px">✗ ${esc(r.error || 'Unknown error')}</div>
+      <button class="btn-secondary btn-sm" onclick="triggerRun('${esc(name)}')">↻ Retry</button>
+    </div>`;
+  }
+  if (r.status === 'complete') {
+    const imgs = (r.artifacts || [])
+      .filter(a => /\.(png|jpg|jpeg|gif|svg)$/i.test(a))
+      .map(a => `<a href="/${a}" target="_blank">
+        <img src="/${a}?t=${Date.now()}" title="Click to open full size">
+      </a>`)
+      .join('');
+    return `<div style="margin-top:10px">
+      <div style="font-size:12px;color:var(--success);margin-bottom:4px">✓ Complete</div>
+      <div class="run-artifact">${imgs}</div>
+      <div style="margin-top:6px">${rerunBtn}</div>
+    </div>`;
+  }
+  return `<div style="margin-top:10px">${runBtn}</div>`;
+}
+
+function updateRunSection(name) {
+  const el = document.getElementById('run-' + name);
+  if (el) {
+    el.innerHTML = runSectionHTML(name);
+  } else if (active === 'workflows') {
+    renderTab('workflows');
+  }
+}
+
+async function triggerRun(name) {
+  try {
+    const r = await fetch(`/run-workflow/${encodeURIComponent(name)}`, { method: 'POST' });
+    if (!r.ok) { const d = await r.json(); throw new Error(d.detail || r.status); }
+    const { run_id } = await r.json();
+    clientRuns[name] = { run_id, status: 'running', artifacts: [], error: null };
+    updateRunSection(name);
+    toast(`Running ${name}…`);
+    pollRun(name, run_id);
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+function pollRun(name, run_id) {
+  const iv = setInterval(async () => {
+    try {
+      const r = await fetch(`/run-status/${run_id}`);
+      if (!r.ok) { clearInterval(iv); return; }
+      const data = await r.json();
+      clientRuns[name] = { run_id, ...data };
+      updateRunSection(name);
+      if (data.status === 'complete' || data.status === 'error') {
+        clearInterval(iv);
+        if (data.status === 'complete') toast(`${name} complete ✓`, 'success');
+        else toast(`${name} failed: ${data.error}`, 'error');
+      }
+    } catch { clearInterval(iv); }
+  }, 1500);
 }
 </script>
 

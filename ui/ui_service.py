@@ -1,5 +1,7 @@
+import asyncio
 import json
 import sys
+import uuid
 from pathlib import Path
 
 _DIR = Path(__file__).parent
@@ -12,13 +14,16 @@ for _p in (str(_DIR), str(_CORE)):
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from log_service import get_logger
 
 log = get_logger("ui_service")
 REGISTRY_URL = "http://localhost:8001"
 
 app = FastAPI()
+
+# ── In-memory run state ────────────────────────────────────────────────────────
+_runs: dict[str, dict] = {}  # run_id → {status, workflow_name, artifacts, error}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -67,6 +72,64 @@ async def save_workflow(request: Request):
         return JSONResponse({"saved": str(path.relative_to(_ROOT)), "registered": False, "error": str(e)})
 
     return {"saved": str(path.relative_to(_ROOT)), "registered": True}
+
+
+# ── Workflow run ───────────────────────────────────────────────────────────────
+
+async def _execute_workflow(run_id: str, name: str) -> None:
+    from workflow import Workflow, run_workflow
+    try:
+        wf_path = _ROOT / "workflows" / f"{name}.json"
+        with open(wf_path) as f:
+            wf = Workflow.from_dict(json.load(f))
+        out_dir = _ROOT / "output" / name
+        out_dir.mkdir(parents=True, exist_ok=True)
+        context = await run_workflow(wf, save_dir=str(out_dir))
+        artifacts = []
+        artifact = context.get("artifact")
+        if artifact:
+            try:
+                artifacts.append(str(Path(artifact).relative_to(_ROOT)))
+            except ValueError:
+                pass
+        _runs[run_id].update({"status": "complete", "artifacts": artifacts})
+        log.info("Run complete  run_id=%s  name=%s  artifacts=%s", run_id, name, artifacts)
+    except Exception as e:
+        _runs[run_id].update({"status": "error", "error": str(e)})
+        log.error("Run failed  run_id=%s  name=%s  error=%s", run_id, name, e)
+
+
+@app.post("/run-workflow/{name}")
+async def run_workflow_endpoint(name: str):
+    wf_path = _ROOT / "workflows" / f"{name}.json"
+    if not wf_path.exists():
+        return JSONResponse({"detail": f"Workflow '{name}' not found"}, status_code=404)
+    run_id = str(uuid.uuid4())
+    _runs[run_id] = {"status": "running", "workflow_name": name, "artifacts": [], "error": None}
+    asyncio.create_task(_execute_workflow(run_id, name))
+    log.info("Run started  run_id=%s  name=%s", run_id, name)
+    return {"run_id": run_id}
+
+
+@app.get("/run-status/{run_id}")
+async def run_status(run_id: str):
+    run = _runs.get(run_id)
+    if not run:
+        return JSONResponse({"detail": "Run not found"}, status_code=404)
+    return run
+
+
+# ── Output file serving ────────────────────────────────────────────────────────
+
+@app.get("/output/{path:path}")
+async def serve_output(path: str):
+    file_path = (_ROOT / "output" / path).resolve()
+    output_root = (_ROOT / "output").resolve()
+    if not str(file_path).startswith(str(output_root)):
+        return JSONResponse({"detail": "Access denied"}, status_code=403)
+    if not file_path.exists() or not file_path.is_file():
+        return JSONResponse({"detail": "File not found"}, status_code=404)
+    return FileResponse(str(file_path))
 
 
 if __name__ == "__main__":

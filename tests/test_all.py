@@ -788,3 +788,105 @@ def test_hypothesis_workflow_agent():
 def test_hypothesis_workflow_dataset():
     workflows = load_workflows()
     assert workflows["hypothesis"].steps[0].dataset_name == "papers-sample"
+
+
+# ── 12. UI service — run and output endpoints ─────────────────────────────────
+
+import ui_service
+from ui_service import app as ui_app, _runs as _ui_runs
+
+_ui_client = TestClient(ui_app)
+
+
+@pytest.fixture()
+def clear_ui_runs():
+    _ui_runs.clear()
+    yield
+    _ui_runs.clear()
+
+
+def test_run_workflow_not_found(tmp_path, monkeypatch):
+    monkeypatch.setattr(ui_service, "_ROOT", tmp_path)
+    (tmp_path / "workflows").mkdir()
+    r = _ui_client.post("/run-workflow/no_such_workflow")
+    assert r.status_code == 404
+
+
+def test_run_workflow_returns_run_id(tmp_path, monkeypatch):
+    monkeypatch.setattr(ui_service, "_ROOT", tmp_path)
+    wf_dir = tmp_path / "workflows"
+    wf_dir.mkdir()
+    (wf_dir / "test_wf.json").write_text(json.dumps({
+        "name": "test_wf", "type": "workflow", "description": "t",
+        "steps": [{"agent": "ag1", "static_data": {}, "context_keys": [], "extract": []}],
+    }))
+    r = _ui_client.post("/run-workflow/test_wf")
+    assert r.status_code == 200
+    data = r.json()
+    assert "run_id" in data
+    assert isinstance(data["run_id"], str)
+
+
+def test_run_workflow_creates_run_entry(tmp_path, monkeypatch, clear_ui_runs):
+    monkeypatch.setattr(ui_service, "_ROOT", tmp_path)
+    wf_dir = tmp_path / "workflows"
+    wf_dir.mkdir()
+    (wf_dir / "my_wf.json").write_text(json.dumps({
+        "name": "my_wf", "type": "workflow", "description": "",
+        "steps": [{"agent": "ag1", "static_data": {}, "context_keys": [], "extract": []}],
+    }))
+    r = _ui_client.post("/run-workflow/my_wf")
+    run_id = r.json()["run_id"]
+    assert run_id in _ui_runs
+    assert _ui_runs[run_id]["workflow_name"] == "my_wf"
+
+
+def test_run_status_unknown_id():
+    r = _ui_client.get("/run-status/does-not-exist")
+    assert r.status_code == 404
+
+
+def test_run_status_known_id(clear_ui_runs):
+    _ui_runs["abc123"] = {
+        "status": "complete", "workflow_name": "wf",
+        "artifacts": ["output/viz/sin_plot.png"], "error": None,
+    }
+    r = _ui_client.get("/run-status/abc123")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["status"] == "complete"
+    assert data["artifacts"] == ["output/viz/sin_plot.png"]
+
+
+def test_run_status_running(clear_ui_runs):
+    _ui_runs["run99"] = {"status": "running", "workflow_name": "wf", "artifacts": [], "error": None}
+    r = _ui_client.get("/run-status/run99")
+    assert r.status_code == 200
+    assert r.json()["status"] == "running"
+
+
+def test_serve_output_not_found(tmp_path, monkeypatch):
+    monkeypatch.setattr(ui_service, "_ROOT", tmp_path)
+    (tmp_path / "output").mkdir()
+    r = _ui_client.get("/output/viz/no_such_file.png")
+    assert r.status_code == 404
+
+
+def test_serve_output_success(tmp_path, monkeypatch):
+    monkeypatch.setattr(ui_service, "_ROOT", tmp_path)
+    out_dir = tmp_path / "output" / "viz"
+    out_dir.mkdir(parents=True)
+    (out_dir / "test.png").write_bytes(b"\x89PNG\r\n")
+    r = _ui_client.get("/output/viz/test.png")
+    assert r.status_code == 200
+    assert r.content == b"\x89PNG\r\n"
+
+
+def test_serve_output_path_traversal_blocked(tmp_path, monkeypatch):
+    monkeypatch.setattr(ui_service, "_ROOT", tmp_path)
+    (tmp_path / "output").mkdir()
+    secret = tmp_path / "secret.txt"
+    secret.write_text("private")
+    # Path like "viz/../../secret.txt" resolves to _ROOT/secret.txt, outside output/
+    r = _ui_client.get("/output/viz/../../secret.txt")
+    assert r.status_code in (403, 404)

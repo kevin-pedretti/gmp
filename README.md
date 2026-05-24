@@ -39,7 +39,7 @@ The platform has four layers:
 
 **Workflows** (`core/workflow.py`) — JSON files in `workflows/` define ordered steps. Each step names an agent and optionally a dataset. The runner resolves the agent URL from the registry, loads dataset values from disk, and chains outputs as inputs to the next step.
 
-**Web UI** (`ui/ui_service.py`, port 8005) — registry browser and drag-and-drop workflow builder. New workflows saved through the UI are written to `workflows/` and registered immediately.
+**Web UI** (`ui/ui_service.py`, port 8005) — registry browser, workflow builder, and workflow runner. New workflows saved through the UI are written to `workflows/` and registered immediately. Workflows can be triggered directly from the UI; output PNGs are displayed inline in the workflow card when the run completes.
 
 ```
 core/registry_service.py (port 8001)
@@ -80,7 +80,7 @@ core/registry_client.py — register, discover_agent, discover_mcp_server, disco
 | `agents/relwork/relwork_agent.py` | 8004 | AI agent — reads PDFs from a directory and calls Claude (`claude-sonnet-4-6`) to write a related work section. |
 | `agents/hypothesis/hypothesis_agent.py` | 8006 | AI agent — reads PDFs and calls Claude (`claude-sonnet-4-6`) to generate novel research hypotheses. |
 | `agents/novelty/novelty_agent.py` | 8007 | AI agent — scores hypotheses for novelty (1–5) against source papers using Claude Opus (`claude-opus-4-7`). |
-| `ui/ui_service.py` | 8005 | Web UI — registry browser and workflow builder. Proxies registry API; saves new workflows to `workflows/` and registers them immediately. |
+| `ui/ui_service.py` | 8005 | Web UI — registry browser, workflow builder, and workflow runner. Proxies registry API; saves new workflows to `workflows/` and registers them immediately. Runs workflows as background tasks and serves output files (including PNGs). |
 
 ## Libraries and utilities
 
@@ -166,6 +166,12 @@ When a step has a `"dataset"` key, the workflow runner:
 - Dynamic step list — each step picks an agent from the registered agents dropdown, an optional dataset from the registered datasets dropdown, and freeform `static_data` (JSON), `context_keys`, and `extract` fields
 - "Preview JSON" toggle shows the full workflow JSON before saving
 - "Save & Register" POSTs to `/save-workflow`, which writes `workflows/{name}.json` to disk and registers it with the registry; the workflow appears in the browser tab immediately
+
+**Workflow runner** — each workflow card in the Workflows tab has a **▶ Run** button:
+- Clicking it POSTs to `/run-workflow/{name}`, which starts the workflow as an asyncio background task and returns a `run_id`
+- The button switches to a spinner while running; status is polled via `GET /run-status/{run_id}` every 1.5 s
+- On completion, any output PNGs are fetched from `/output/{path}` and displayed inline in the card; click an image to open it full size in a new tab
+- On failure, the error message is shown with a Retry button
 
 All registry calls from the browser go through `/registry/{path}` proxy endpoints on the UI service, so the registry never needs CORS configuration.
 
@@ -336,6 +342,10 @@ uv run --python 3.12 --with fastapi --with uvicorn --with httpx python3 ui/ui_se
 ```
 
 ### Run a workflow
+
+**From the web UI** — navigate to http://localhost:8005, switch to the Workflows tab, and click **▶ Run** on any workflow card. Output PNGs appear inline when the run completes.
+
+**From the CLI:**
 
 ```bash
 uv run --python 3.12 --with httpx python3 core/workflow.py sin_and_visualize
